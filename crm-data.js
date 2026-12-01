@@ -639,6 +639,24 @@
     } catch (e) {}
   })();
 
+  // Guarda aqui o que ACABOU de chegar do banco, sem devolver ao banco.
+  //
+  // syncProperties e syncLeads usavam set(), e set() reenvia: toda abertura do painel lia a
+  // lista e gravava a mesma lista de volta, sem ninguém ter editado nada. Era uma gravação
+  // por abertura, e justamente a gravação da lista inteira por cima -- o mecanismo que já
+  // tinha feito um imóvel sumir. A cópia publicada também precisa acompanhar, senão a
+  // leitura seguinte volta ao estado anterior.
+  function guardarDoServidor(key, val) {
+    const doc = CHAVES_COMPARTILHADAS[key];
+    if (doc) {
+      published = published || {};
+      published[doc] = JSON.parse(JSON.stringify(val));
+      storeCache(published);
+    }
+    try { localStorage.setItem(key, JSON.stringify(semImagensPesadas(val))); return true; }
+    catch (e) { return false; }
+  }
+
   function set(key, val) {
     sincronizar(key, val);
     try {
@@ -1797,7 +1815,7 @@
       if (!(window.FirebaseDB && window.FirebaseDB.enabled)) return Promise.resolve(null);
       return window.FirebaseDB.fetchAll().then(d => {
         if (!d || !Array.isArray(d.properties)) return null;
-        set(LS.properties, d.properties);
+        guardarDoServidor(LS.properties, d.properties);
         return d.properties;
       }).catch(() => null);
     },
@@ -1809,8 +1827,13 @@
         if (!remote) return null;
         const locais = get(LS.leads, seedLeads);
         const vistos = new Set(remote.map(l => String(l.id)));
-        const merged = remote.concat(locais.filter(l => !vistos.has(String(l.id))));
-        set(LS.leads, merged);
+        const soDaqui = locais.filter(l => !vistos.has(String(l.id)));
+        const merged = remote.concat(soDaqui);
+        // Contato que existe só neste aparelho PRECISA subir — é o caso de quem foi
+        // cadastrado sem rede. Fora isso, guarda e pronto: devolver ao banco a mesma lista
+        // que acabou de vir de lá era uma gravação a cada abertura do painel, de graça.
+        if (soDaqui.length) set(LS.leads, merged);
+        else guardarDoServidor(LS.leads, merged);
         return merged;
       }).catch(() => null);
     },
