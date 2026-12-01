@@ -1133,9 +1133,12 @@
   // colecao de visitas inteira custava um documento por visita registrada -- e isso
   // acontecia duas vezes: no painel, a cada abertura do Dashboard, e em TODA visita ao
   // site, porque o ouvinte de acessos subia junto com o crm-data.js em qualquer pagina.
-  // Com algumas centenas de registros, poucas dezenas de visitas estouravam a cota do dia
-  // e o banco passava a responder "Quota exceeded" em tudo: nada mais salvava, nem no
-  // celular nem no computador. Aconteceu.
+  // Medido em 01/12/2026: 1.516 visitas gravadas desde 26/08, media de 22 por dia, 36 no
+  // dia em que quebrou. 36 x 1.516 = 54.576 leituras, acima das 50.000 do plano gratuito --
+  // e o banco passou a responder "Quota exceeded" em TUDO, leitura e gravacao: nada mais
+  // salvava, nem no celular nem no computador. Em dia parado (uma duzia de visitas) passava
+  // raspando, o que explica ter demorado a aparecer; e o custo subia sozinho, porque o
+  // numero de registros so cresce.
   //
   // Agora: o visitante nao le nada (so grava a visita dele), e o painel le apenas o que
   // chegou DEPOIS do que ele ja tem guardado. Em regime, isso custa poucos documentos por
