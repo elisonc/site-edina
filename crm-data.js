@@ -492,6 +492,13 @@
     return { codigo: 'erro', texto: 'A gravação no banco de dados não foi aceita: ' + (texto || 'motivo não informado') };
   }
 
+  // Quantos envios ainda estão esperando uma nova tentativa. O aviso na tela usa isto para
+  // saber se ainda há algo por subir: sem isso, uma faixa acesa por uma falha antiga ficava
+  // para sempre, mesmo com o banco já respondendo e nada pendente.
+  function envioPendente() {
+    return Object.keys(retentar).length + Object.keys(temporizadores).length;
+  }
+
   function avisarEstadoDaGravacao(estado, detalhe) {
     try {
       window.EDINA_GRAVACAO = estado === 'ok' ? null : detalhe;
@@ -1884,6 +1891,7 @@
         if (window.FirebaseDB && window.FirebaseDB.enabled) window.FirebaseDB.logPageview(rec).catch(() => {});
       } catch (e) {}
     },
+    envioPendente: envioPendente,
     getAnalytics: () => get(LS.analytics, []),
     // Busca os dados no banco compartilhado quando disponível (todos os visitantes);
     // sem ele, cai para o que este navegador já registrou.

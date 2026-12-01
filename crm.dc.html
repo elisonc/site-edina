@@ -6478,8 +6478,12 @@ Responda em JSON puro: [{"text": "...", "hashtags": "#tag1 #tag2 ..."}]. Nada al
     if (!(window.FirebaseDB && window.FirebaseDB.enabled && window.FirebaseDB.estadoDoBanco)) return;
     window.FirebaseDB.estadoDoBanco().then(function (r) {
       if (!r || r.ok) {
-        // Só apaga o que ela mesma acendeu.
-        if (faixa && origem === 'sondagem') { faixa.remove(); faixa = null; origem = null; }
+        // O banco voltou. Apaga o que a sondagem acendeu e também o aviso de uma gravação
+        // antiga, desde que não reste nada esperando para subir — senão a faixa ficaria
+        // acesa para sempre em quem deixou o painel aberto desde o problema.
+        var pendente = 0;
+        try { pendente = (window.CRMData && window.CRMData.envioPendente) ? window.CRMData.envioPendente() : 0; } catch (e) {}
+        if (faixa && (origem === 'sondagem' || !pendente)) { faixa.remove(); faixa = null; origem = null; }
         return;
       }
       if (r.codigo === 'sem-banco') return;
@@ -6488,8 +6492,13 @@ Responda em JSON puro: [{"text": "...", "hashtags": "#tag1 #tag2 ..."}]. Nada al
     }).catch(function () {});
   }
 
-  setTimeout(conferirBanco, 3500);
-  setInterval(conferirBanco, 300000);
+  /* Com tudo em ordem pergunta de três em três minutos; com a faixa acesa, de quarenta e
+   * cinco em quarenta e cinco segundos, para o aviso sair logo que o banco voltar. Cada
+   * pergunta é a leitura de um documento minúsculo. */
+  function agendar() {
+    setTimeout(function () { conferirBanco(); agendar(); }, faixa ? 45000 : 180000);
+  }
+  setTimeout(function () { conferirBanco(); agendar(); }, 3500);
 })();
 </script>
 </body>
