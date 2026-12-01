@@ -327,9 +327,33 @@
   // se atualizam sozinhas. Sem isso a tela só mudava quando a pessoa recarregava a página, e
   // dois painéis abertos mostravam versões diferentes do mesmo conteúdo.
   // Visualizações: mantém o número em dia sem depender de recarregar o painel.
-  if (window.FirebaseDB && window.FirebaseDB.enabled && window.FirebaseDB.watchAnalytics) {
-    window.FirebaseDB.watchAnalytics(function (registros) {
-      try { localStorage.setItem(LS.analytics, JSON.stringify(registros)); } catch (e) {}
+  // Até onde a lista de acessos guardada neste navegador está completa. Ver fetchAnalytics.
+  const LS_ANALYTICS_TRECHO = 'edina_analytics_trecho';
+
+  // Só no painel: em página do site o ouvinte não tem para quem mostrar o número, e abrir
+  // a coleção de visitas em toda visita era o que esgotava a cota de leitura do banco.
+  if (/crm/i.test(location.pathname) && window.FirebaseDB && window.FirebaseDB.enabled && window.FirebaseDB.watchAnalytics) {
+    window.FirebaseDB.watchAnalytics(function (novas) {
+      // Chegam só as visitas novas: acumula sobre o que já está guardado em vez de trocar.
+      try {
+        const atual = JSON.parse(localStorage.getItem(LS.analytics) || '[]');
+        const vistos = new Set(atual.map(v => String(v.ts) + '|' + String(v.path || '')));
+        let maior = 0;
+        (novas || []).forEach(v => {
+          maior = Math.max(maior, Number(v && v.ts) || 0);
+          const chave = String(v.ts) + '|' + String(v.path || '');
+          if (!vistos.has(chave)) { vistos.add(chave); atual.push(v); }
+        });
+        while (atual.length > 20000) atual.shift();
+        localStorage.setItem(LS.analytics, JSON.stringify(atual));
+        // O trecho conhecido avança junto: sem isso a leitura seguinte pediria de novo ao
+        // banco o que o ouvinte acabou de entregar.
+        const t = JSON.parse(localStorage.getItem(LS_ANALYTICS_TRECHO) || '{}') || {};
+        if (t.completoDe && maior > (Number(t.ate) || 0)) {
+          t.ate = maior;
+          localStorage.setItem(LS_ANALYTICS_TRECHO, JSON.stringify(t));
+        }
+      } catch (e) {}
       try { window.dispatchEvent(new CustomEvent('edina:analytics-updated')); } catch (e) {}
     });
   }
@@ -388,12 +412,7 @@
   // gravação chega ao banco isso deixa de valer: mantê-la fazia o navegador de quem administra
   // ficar preso à própria cópia para sempre — mostrando algo diferente do resto do mundo, sem
   // nunca mais atualizar.
-  function clearEditedIfSynced(promessa) {
-    Promise.resolve(promessa).then(ok => {
-      if (ok === false) return;
-      try { localStorage.removeItem('edina_local_edits'); } catch (e) {}
-    }).catch(() => {});
-  }
+  // A limpeza desta marca passou para acompanharEnvio, junto com o aviso de falha.
   function hasLocalEdits() {
     try { return localStorage.getItem('edina_local_edits') === '1'; } catch (e) { return false; }
   }
@@ -441,6 +460,75 @@
   const pendentesDeEnvio = {};
   const temporizadores = {};
 
+  // ── Gravação que falha não pode passar em silêncio ────────────────────────────────────
+  // O envio ao banco era disparado e o erro, engolido. Quando o banco recusou tudo por ter
+  // estourado a cota diária de leitura do plano gratuito, o painel continuou dizendo
+  // "salvo": a alteração ficava só no navegador de quem editou e desaparecia em qualquer
+  // outro aparelho, sem um aviso em nenhum lugar. Aconteceu, e foi assim que se descobriu.
+  //
+  // Agora cada envio é acompanhado: falhou, o painel avisa na tela, a alteração continua
+  // guardada aqui e o envio é tentado de novo sozinho, com espera crescente.
+  const RETENTAR_MS = [4000, 15000, 45000, 120000, 300000];
+  const tentativas = {};
+  const retentar = {};
+  let ultimaFalha = null;
+  // Último valor COMPLETO de cada documento, em memória. O que vai para o localStorage é
+  // uma versão sem as imagens pesadas; reenviar aquela cópia numa nova tentativa apagaria
+  // foto recém-enviada que ainda não virou referência no banco.
+  const ultimoValorEnviado = {};
+
+  function motivoDaFalha(e) {
+    const codigo = (e && (e.code || e.name)) || '';
+    const texto = String((e && e.message) || e || '');
+    if (/resource-exhausted/i.test(codigo) || /quota|exhaust/i.test(texto)) {
+      return { codigo: 'cota', texto: 'O banco de dados chegou ao limite diário do plano gratuito. Nada foi perdido: o que você editou está guardado neste aparelho e sobe sozinho quando o limite virar (meia-noite no horário do Pacífico, cerca de 5h da manhã aqui).' };
+    }
+    if (/permission-denied/i.test(codigo)) {
+      return { codigo: 'permissao', texto: 'O banco de dados recusou a gravação (regras de segurança).' };
+    }
+    if (/unavailable|network|failed-precondition|deadline/i.test(codigo + texto)) {
+      return { codigo: 'rede', texto: 'Sem conexão com o banco de dados. A alteração está guardada e sobe quando a internet voltar.' };
+    }
+    return { codigo: 'erro', texto: 'A gravação no banco de dados não foi aceita: ' + (texto || 'motivo não informado') };
+  }
+
+  function avisarEstadoDaGravacao(estado, detalhe) {
+    try {
+      window.EDINA_GRAVACAO = estado === 'ok' ? null : detalhe;
+      window.dispatchEvent(new CustomEvent('edina:gravacao', { detail: { estado: estado, falha: detalhe } }));
+    } catch (e) {}
+  }
+
+  function acompanharEnvio(doc, val, envio) {
+    Promise.resolve(envio).then(ok => {
+      if (ok === false) throw new Error('a gravação não foi confirmada pelo banco');
+      tentativas[doc] = 0;
+      try { localStorage.removeItem('edina_local_edits'); } catch (e) {}
+      if (ultimaFalha) { ultimaFalha = null; avisarEstadoDaGravacao('ok', null); }
+    }).catch(e => {
+      const falha = motivoDaFalha(e);
+      falha.doc = doc;
+      falha.quando = Date.now();
+      ultimaFalha = falha;
+      // A alteração ficou só aqui: a marca precisa continuar, senão a leitura volta a
+      // preferir a cópia do servidor e o que foi editado desaparece da tela.
+      try { localStorage.setItem('edina_local_edits', '1'); } catch (e2) {}
+      avisarEstadoDaGravacao('falhou', falha);
+      const n = tentativas[doc] = (tentativas[doc] || 0) + 1;
+      const espera = RETENTAR_MS[Math.min(n - 1, RETENTAR_MS.length - 1)];
+      if (retentar[doc]) clearTimeout(retentar[doc]);
+      retentar[doc] = setTimeout(() => {
+        delete retentar[doc];
+        // Reenviar o valor capturado podia ressuscitar uma versão antiga por cima de uma
+        // edição posterior. Quem manda é o que está guardado agora; se já houver outro
+        // envio esperando a vez, ele é mais novo e esta tentativa sai de cena.
+        if (pendentesDeEnvio[doc] !== undefined) return;
+        const atual = ultimoValorEnviado[doc];
+        enviarAgrupado(doc, atual === undefined ? val : atual);
+      }, espera);
+    });
+  }
+
   function enviarAgrupado(doc, val) {
     pendentesDeEnvio[doc] = val;
     if (temporizadores[doc]) clearTimeout(temporizadores[doc]);
@@ -458,7 +546,8 @@
                   : doc === 'testimonials' ? window.FirebaseDB.saveTestimonials(dados)
                   : doc === 'leads' ? window.FirebaseDB.saveLeads(dados)
                   : window.FirebaseDB.saveDoc(doc, dados);
-      clearEditedIfSynced(envio);
+      ultimoValorEnviado[doc] = dados;
+      acompanharEnvio(doc, dados, envio);
     }, AGRUPAR_MS);
   }
 
@@ -1798,11 +1887,24 @@
     getAnalytics: () => get(LS.analytics, []),
     // Busca os dados no banco compartilhado quando disponível (todos os visitantes);
     // sem ele, cai para o que este navegador já registrou.
+    // Leitura incremental: manda o que este navegador já tem e recebe de volta a lista com
+    // o que chegou depois. Ler a coleção inteira a cada abertura do Dashboard custava um
+    // documento por visita registrada e esgotava a cota diária do banco.
     getAnalyticsMerged: function () {
-      if (window.FirebaseDB && window.FirebaseDB.enabled) {
-        return window.FirebaseDB.fetchAnalytics().then(remote => remote.length ? remote : get(LS.analytics, []));
-      }
-      return Promise.resolve(get(LS.analytics, []));
+      const local = get(LS.analytics, []);
+      if (!(window.FirebaseDB && window.FirebaseDB.enabled)) return Promise.resolve(local);
+      let estado = {};
+      try { estado = JSON.parse(localStorage.getItem(LS_ANALYTICS_TRECHO) || '{}') || {}; } catch (e) {}
+      return window.FirebaseDB.fetchAnalytics(local, estado).then(r => {
+        const saida = (r && r.visitas && r.visitas.length) ? r.visitas : local;
+        try { set(LS.analytics, saida.slice(0, 20000)); } catch (e) {}
+        try {
+          if (r && r.completoDe) {
+            localStorage.setItem(LS_ANALYTICS_TRECHO, JSON.stringify({ completoDe: r.completoDe, ate: r.ate || 0 }));
+          }
+        } catch (e) {}
+        return saida;
+      }).catch(() => local);
     },
 
     // ---- Histórico de ações (configurações, sincronizações, quem fez) ----

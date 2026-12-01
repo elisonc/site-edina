@@ -6411,5 +6411,86 @@ Responda em JSON puro: [{"text": "...", "hashtags": "#tag1 #tag2 ..."}]. Nada al
   });
 })();
 </script>
+<script>
+/* Aviso de gravacao recusada pelo banco.
+ *
+ * O painel dizia "salvo" mesmo quando o banco recusava a gravacao: o envio era disparado e o
+ * erro, engolido. Quando o banco de dados estourou a cota diaria do plano gratuito, as edicoes
+ * ficaram apenas no navegador de quem editou -- e nao aparecia nada na tela. Levou dias para
+ * se perceber, e so porque a alteracao nao aparecia no outro aparelho.
+ *
+ * Agora toda gravacao recusada acende esta faixa, com o motivo em portugues claro. A alteracao
+ * NAO se perde: fica guardada neste aparelho e o envio e tentado de novo sozinho. A faixa so
+ * sai quando uma gravacao for aceita. */
+(function () {
+  var faixa = null, texto = null;
+
+  function montar() {
+    if (faixa) return;
+    faixa = document.createElement('div');
+    faixa.setAttribute('role', 'alert');
+    faixa.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:950;background:#7d2d1d;color:#fff5ef;' +
+      'padding:12px 16px;font-family:Manrope,system-ui,sans-serif;font-size:13px;line-height:1.5;' +
+      'display:flex;gap:12px;align-items:flex-start;justify-content:center;flex-wrap:wrap;' +
+      'box-shadow:0 4px 18px rgba(0,0,0,.3)';
+    var bloco = document.createElement('div');
+    bloco.style.cssText = 'max-width:760px';
+    var titulo = document.createElement('strong');
+    titulo.textContent = 'As alterações não estão sendo salvas no banco de dados.';
+    titulo.style.cssText = 'display:block;margin-bottom:3px;font-size:13.5px';
+    texto = document.createElement('span');
+    bloco.appendChild(titulo); bloco.appendChild(texto);
+    var fechar = document.createElement('button');
+    fechar.textContent = 'Ocultar';
+    fechar.style.cssText = 'background:none;color:#f0cdc2;border:1px solid rgba(255,255,255,.3);' +
+      'padding:7px 13px;font-size:12.5px;cursor:pointer;font-family:Manrope,system-ui,sans-serif;flex:0 0 auto';
+    fechar.onclick = function () { if (faixa) { faixa.remove(); faixa = null; } };
+    faixa.appendChild(bloco); faixa.appendChild(fechar);
+    document.body.appendChild(faixa);
+  }
+
+  // Quem acendeu a faixa: a sondagem periódica ou uma gravação que o banco recusou de fato.
+  // Importa porque a sondagem acerta num instante e erra no seguinte quando o banco está no
+  // limite — e ela não pode apagar o aviso de uma gravação que continua sem subir.
+  var origem = null;
+
+  function mostrar(msg, quem) {
+    montar();
+    origem = quem;
+    texto.textContent = msg;
+  }
+
+  window.addEventListener('edina:gravacao', function (ev) {
+    var d = ev && ev.detail;
+    if (!d || d.estado === 'ok') { if (faixa) { faixa.remove(); faixa = null; origem = null; } return; }
+    mostrar((d.falha && d.falha.texto) || 'O banco de dados não aceitou a gravação.', 'gravacao');
+  });
+
+  /* Pergunta ao banco se ele está aceitando trabalho, em vez de esperar a pessoa editar uma
+   * hora para descobrir que nada foi salvo. Confere ao abrir e de cinco em cinco minutos. */
+  var MOTIVOS = {
+    cota: 'O banco de dados chegou ao limite diário do plano gratuito. Até ele virar (meia-noite no horário do Pacífico, cerca de 5h da manhã aqui) o painel funciona, mas o que você editar fica guardado só neste aparelho — e sobe sozinho depois. Evite cadastrar imóvel novo agora.',
+    permissao: 'O banco de dados está recusando o acesso (regras de segurança). Nada que você editar agora será salvo para os outros aparelhos.',
+    rede: 'Sem conexão com o banco de dados. O painel funciona, mas as alterações ficam guardadas aqui até a conexão voltar.'
+  };
+
+  function conferirBanco() {
+    if (!(window.FirebaseDB && window.FirebaseDB.enabled && window.FirebaseDB.estadoDoBanco)) return;
+    window.FirebaseDB.estadoDoBanco().then(function (r) {
+      if (!r || r.ok) {
+        // Só apaga o que ela mesma acendeu.
+        if (faixa && origem === 'sondagem') { faixa.remove(); faixa = null; origem = null; }
+        return;
+      }
+      if (r.codigo === 'sem-banco') return;
+      if (faixa && origem === 'gravacao') return;
+      mostrar(MOTIVOS[r.codigo] || 'O banco de dados não está respondendo.', 'sondagem');
+    }).catch(function () {});
+  }
+
+  setTimeout(conferirBanco, 3500);
+  setInterval(conferirBanco, 300000);
+})();
+</script>
 </body>
 </html>

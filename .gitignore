@@ -2,3 +2,4 @@ imoveis_reais.json
 node_modules/
 .DS_Store
 catalogo_fotos.json
+.claude/launch.json

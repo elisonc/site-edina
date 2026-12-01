@@ -452,7 +452,10 @@
   // do site passam de 1,5 MB, e esperar o conjunto inteiro deixava a logo -- que vem no
   // primeiro bloco, com poucos KB -- refem das quatro capas. Entregando por grupo, o que e
   // pequeno e aparece primeiro entra em cena assim que chega.
-  async function lerImagens(chave, aoChegar) {
+  // `soACapa`: para quando o bloco 0 chegar, sem pedir o resto da galeria. A listagem e a
+  // home mostram UMA foto por imóvel; puxar a galeria inteira de cada um custava uma leitura
+  // por bloco em toda visita, e leitura é o que o plano gratuito do banco conta.
+  async function lerImagens(chave, aoChegar, soACapa) {
     await ready;
     if (!firebase.apps.length) return [];
     // Os blocos eram lidos em fila, cada um esperando o anterior — cinco blocos custavam
@@ -474,6 +477,7 @@
         return antigo.exists ? (antigo.data().data || []) : [];
       }
     } catch (e) { return fotos; }
+    if (soACapa) return fotos;
     for (let base = 1; base < MAX_BLOCOS; base += POR_GRUPO) {
       const lote = [];
       for (let n = base; n < Math.min(base + POR_GRUPO, MAX_BLOCOS); n++) lote.push(DOC(nomeBloco(chave, n)).get());
@@ -604,12 +608,12 @@
   // dado — e essa versão inchada acabava gravada no navegador (enchendo o armazenamento) e
   // reenviada ao banco por quem não conseguia lê-la (apagando a foto). Guardando só a
   // referência, nenhum dos dois acontece.
-  async function carregarParaCache(rotulo, aoParcial) {
+  async function carregarParaCache(rotulo, aoParcial, soACapa) {
     if (!window.CRMData || !window.CRMData.registrarImagensDoBanco) return [];
     const imgs = await lerImagens(rotulo, (parcial) => {
       window.CRMData.registrarImagensDoBanco(rotulo, parcial);
       if (aoParcial) { try { aoParcial(); } catch (e) {} }
-    });
+    }, soACapa);
     if (imgs.length) window.CRMData.registrarImagensDoBanco(rotulo, imgs);
     return imgs;
   }
@@ -626,7 +630,9 @@
   // página do imóvel, que é onde fazem falta.
   async function hidratarFotos(props) {
     const comRef = (props || []).filter(p => !p.thumb && usaReferencia(p.image, p.id));
-    await Promise.all(comRef.map(p => carregarParaCache(p.id)));
+    // Fora do painel só a capa é usada aqui; a galeria inteira vem na página do imóvel.
+    const soACapa = !noPainel();
+    await Promise.all(comRef.map(p => carregarParaCache(p.id, null, soACapa)));
     return props;
   }
 
@@ -1122,6 +1128,20 @@
   // registradas no banco.
   const TETO_VISITAS = 3000;
 
+  // ── Por que a leitura de acessos virou incremental ────────────────────────────────────
+  // O plano gratuito do Firestore conta CADA documento lido, com teto diario. Ler a
+  // colecao de visitas inteira custava um documento por visita registrada -- e isso
+  // acontecia duas vezes: no painel, a cada abertura do Dashboard, e em TODA visita ao
+  // site, porque o ouvinte de acessos subia junto com o crm-data.js em qualquer pagina.
+  // Com algumas centenas de registros, poucas dezenas de visitas estouravam a cota do dia
+  // e o banco passava a responder "Quota exceeded" em tudo: nada mais salvava, nem no
+  // celular nem no computador. Aconteceu.
+  //
+  // Agora: o visitante nao le nada (so grava a visita dele), e o painel le apenas o que
+  // chegou DEPOIS do que ele ja tem guardado. Em regime, isso custa poucos documentos por
+  // abertura em vez de milhares.
+  const TETO_PRIMEIRA_LEITURA = 1200;
+
   // Marco zero dos acessos. As regras do banco proibem APAGAR um registro de visita, e com
   // razao: quem grava e o visitante, e se ele pudesse apagar poderia limpar o rastro de
   // todo mundo. Entao "zerar" nao apaga -- guarda a data em que se pediu para recomecar, e a
@@ -1133,28 +1153,106 @@
     } catch (e) { return 0; }
   }
 
-  async function fetchAnalytics() {
+  function juntarVisitas(a, b) {
+    const vistos = new Set();
+    const saida = [];
+    (a || []).concat(b || []).forEach(v => {
+      if (!v) return;
+      const chave = String(v.ts) + '|' + String(v.path || '') + '|' + String(v.propertyId == null ? '' : v.propertyId);
+      if (vistos.has(chave)) return;
+      vistos.add(chave);
+      saida.push(v);
+    });
+    return saida.sort((x, y) => Number(y.ts) - Number(x.ts));
+  }
+
+  // Leitura incremental dos acessos.
+  //
+  // `jaTenho`: a lista que este navegador ja guardou.
+  // `estado`:  { completoDe, ate } -- o trecho que essa lista cobre sem furos. `completoDe` e
+  //            onde o trecho comeca; `ate`, a visita mais nova que ele alcanca. Sem estado, le
+  //            o historico (com teto) e passa a ter um.
+  //
+  // O limite da leitura NAO pode sair do maior `ts` da lista: o ouvinte entrega visitas ao vivo
+  // e adiantaria esse maior `ts`, deixando o historico anterior -- nunca lido -- para tras para
+  // sempre. Dai `completoDe` e `ate` serem guardados em separado.
+  //
+  // A leitura seguinte volta alguns minutos antes de `ate`, para o caso de uma visita ter sido
+  // gravada entre a leitura e o ouvinte entrar em cena. Repetidas sao descartadas na juncao.
+  const SOBREPOR_MS = 10 * 60 * 1000;
+
+  async function fetchAnalytics(jaTenho, estado) {
+    const anteriores = Array.isArray(jaTenho) ? jaTenho : [];
+    const e = estado || {};
+    const comoEstava = { visitas: anteriores, completoDe: Number(e.completoDe) || 0, ate: Number(e.ate) || 0 };
     const ok = await ready;
-    if (!ok || !firebase.apps.length) return [];
+    if (!ok || !firebase.apps.length) return comoEstava;
     const desde = await marcoDosAcessos();
     const filtrar = (lista) => desde ? lista.filter(v => Number(v && v.ts) >= desde) : lista;
     const col = firebase.firestore().collection('edina_analytics');
-    // Mais recentes primeiro, para que o teto corte o que já é histórico antigo.
-    return col.orderBy('ts', 'desc').limit(TETO_VISITAS).get()
-      .then(snap => filtrar(snap.docs.map(d => d.data())))
-      .catch(() => col.limit(TETO_VISITAS).get()
-        .then(snap => filtrar(snap.docs.map(d => d.data())))
-        .catch(() => []));
+    const base = filtrar(anteriores);
+    const temTrecho = (Number(e.completoDe) || 0) > 0 && (Number(e.ate) || 0) > 0;
+    try {
+      let lidas, completoDe, ate;
+      if (temTrecho) {
+        const limite = Math.max(Number(e.ate) - SOBREPOR_MS, desde || 0);
+        const snap = await col.where('ts', '>', limite).orderBy('ts', 'desc').limit(TETO_VISITAS).get();
+        lidas = filtrar(snap.docs.map(d => d.data()));
+        // O trecho continua comecando onde comecava; o marco zero pode te-lo encurtado.
+        completoDe = Math.max(Number(e.completoDe), desde || 0);
+      } else {
+        const snap = await col.orderBy('ts', 'desc').limit(TETO_PRIMEIRA_LEITURA).get();
+        lidas = filtrar(snap.docs.map(d => d.data()));
+        // O teto pode ter cortado o inicio do historico: o trecho completo comeca na visita
+        // mais antiga que chegou. Se nem o teto foi atingido, veio tudo.
+        const maisAntiga = lidas.reduce((m, v) => Math.min(m, Number(v.ts) || Infinity), Infinity);
+        completoDe = (snap.size >= TETO_PRIMEIRA_LEITURA && maisAntiga !== Infinity)
+          ? maisAntiga : Math.max(desde || 0, 1);
+      }
+      const visitas = juntarVisitas(base, lidas);
+      ate = Math.max(Number(e.ate) || 0, lidas.reduce((m, v) => Math.max(m, Number(v.ts) || 0), 0));
+      return { visitas: visitas, completoDe: completoDe, ate: ate };
+    } catch (err) {
+      // Cota do dia estourada, sem indice, sem rede: o painel segue com o que ja tem.
+      return comoEstava;
+    }
   }
 
   // Visualizações chegam de visitantes, não do painel: sem ficar de olho, o número só mudava
   // quando alguém recarregava a página do CRM.
+  //
+  // O ouvinte vive SO no painel e SO sobre o que chegar de agora em diante. Antes ele subia
+  // em toda pagina do site e abria com a colecao inteira: cada visitante custava um
+  // documento lido por visita ja registrada, que foi o que estourou a cota do banco.
   function watchAnalytics(onChange) {
+    if (!noPainel()) return;
     ready.then(ok => {
       if (!ok || !firebase.apps.length) return;
-      firebase.firestore().collection('edina_analytics').limit(TETO_VISITAS)
-        .onSnapshot(snap => { onChange(snap.docs.map(d => d.data())); }, () => {});
+      const daquiPraFrente = Date.now();
+      firebase.firestore().collection('edina_analytics')
+        .where('ts', '>', daquiPraFrente).orderBy('ts', 'desc').limit(200)
+        .onSnapshot(snap => {
+          const novas = snap.docs.map(d => d.data());
+          if (novas.length) onChange(novas);
+        }, () => {});
     });
+  }
+
+  // Uma pergunta minima ao banco, so para saber se ele esta aceitando trabalho. Serve para o
+  // painel avisar que o banco esta no limite ANTES de a pessoa editar uma hora e descobrir que
+  // nada foi salvo -- que foi exatamente o que aconteceu.
+  async function estadoDoBanco() {
+    const ok = await ready;
+    if (!ok || !firebase.apps.length) return { ok: false, codigo: 'sem-banco' };
+    try {
+      await DOC('analytics_marco').get({ source: 'server' });
+      return { ok: true, codigo: 'ok' };
+    } catch (e) {
+      const c = String((e && e.code) || '');
+      if (/resource-exhausted/.test(c)) return { ok: false, codigo: 'cota' };
+      if (/permission-denied/.test(c)) return { ok: false, codigo: 'permissao' };
+      return { ok: false, codigo: 'rede' };
+    }
   }
 
   async function fetchAll() {
@@ -1301,6 +1399,7 @@
     marcoDosAcessos: marcoDosAcessos,
     lerCliques: lerCliques,
     fetchAnalytics: fetchAnalytics,
+    estadoDoBanco: estadoDoBanco,
     watchAnalytics: watchAnalytics
   };
 })();
