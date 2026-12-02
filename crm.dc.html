@@ -6474,10 +6474,16 @@ Responda em JSON puro: [{"text": "...", "hashtags": "#tag1 #tag2 ..."}]. Nada al
     rede: 'Sem conexão com o banco de dados. O painel funciona, mas as alterações ficam guardadas aqui até a conexão voltar.'
   };
 
-  function conferirBanco() {
+  /* Uma recusa sozinha não vira aviso. O banco recusa de vez em quando por rajada -- o painel
+   * pede muita coisa de uma vez ao abrir -- e a pergunta seguinte já passa. A faixa só acende
+   * depois de DUAS recusas seguidas, e confirma na hora em vez de esperar o próximo ciclo. */
+  var recusasSeguidas = 0;
+
+  function conferirBanco(confirmando) {
     if (!(window.FirebaseDB && window.FirebaseDB.enabled && window.FirebaseDB.estadoDoBanco)) return;
     window.FirebaseDB.estadoDoBanco().then(function (r) {
       if (!r || r.ok) {
+        recusasSeguidas = 0;
         // O banco voltou. Apaga o que a sondagem acendeu e também o aviso de uma gravação
         // antiga, desde que não reste nada esperando para subir — senão a faixa ficaria
         // acesa para sempre em quem deixou o painel aberto desde o problema.
@@ -6487,6 +6493,8 @@ Responda em JSON puro: [{"text": "...", "hashtags": "#tag1 #tag2 ..."}]. Nada al
         return;
       }
       if (r.codigo === 'sem-banco') return;
+      recusasSeguidas++;
+      if (recusasSeguidas < 2) { setTimeout(function () { conferirBanco(true); }, 4000); return; }
       if (faixa && origem === 'gravacao') return;
       mostrar(MOTIVOS[r.codigo] || 'O banco de dados não está respondendo.', 'sondagem');
     }).catch(function () {});

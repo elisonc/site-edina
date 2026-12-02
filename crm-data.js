@@ -468,7 +468,7 @@
   //
   // Agora cada envio é acompanhado: falhou, o painel avisa na tela, a alteração continua
   // guardada aqui e o envio é tentado de novo sozinho, com espera crescente.
-  const RETENTAR_MS = [4000, 15000, 45000, 120000, 300000];
+  const RETENTAR_MS = [1500, 6000, 20000, 60000, 180000];
   const tentativas = {};
   const retentar = {};
   let ultimaFalha = null;
@@ -520,8 +520,12 @@
       // A alteração ficou só aqui: a marca precisa continuar, senão a leitura volta a
       // preferir a cópia do servidor e o que foi editado desaparece da tela.
       try { localStorage.setItem('edina_local_edits', '1'); } catch (e2) {}
-      avisarEstadoDaGravacao('falhou', falha);
       const n = tentativas[doc] = (tentativas[doc] || 0) + 1;
+      // A primeira recusa nao vai para a tela. O banco recusa de vez em quando por rajada --
+      // o painel pede varias coisas ao mesmo tempo ao abrir -- e a tentativa seguinte, quatro
+      // segundos depois, passa. Avisar na primeira enchia a tela de alarme por um tropeco que
+      // se resolvia sozinho. So a partir da SEGUNDA recusa seguida existe problema de verdade.
+      if (n >= 2) avisarEstadoDaGravacao('falhou', falha);
       const espera = RETENTAR_MS[Math.min(n - 1, RETENTAR_MS.length - 1)];
       if (retentar[doc]) clearTimeout(retentar[doc]);
       retentar[doc] = setTimeout(() => {
