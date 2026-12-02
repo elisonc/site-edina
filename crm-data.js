@@ -481,7 +481,7 @@
     const codigo = (e && (e.code || e.name)) || '';
     const texto = String((e && e.message) || e || '');
     if (/resource-exhausted/i.test(codigo) || /quota|exhaust/i.test(texto)) {
-      return { codigo: 'cota', texto: 'O banco de dados chegou ao limite diário do plano gratuito. Nada foi perdido: o que você editou está guardado neste aparelho e sobe sozinho quando o limite virar (meia-noite no horário do Pacífico, cerca de 5h da manhã aqui).' };
+      return { codigo: 'cota', texto: 'O banco de dados volta às 5h da manhã. Nada foi perdido: o que você editou está guardado neste aparelho e sobe sozinho quando ele voltar.' };
     }
     if (/permission-denied/i.test(codigo)) {
       return { codigo: 'permissao', texto: 'O banco de dados recusou a gravação (regras de segurança).' };
