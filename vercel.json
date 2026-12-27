@@ -1,42 +1,18 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "trailingSlash": false,
   "functions": {
     "api/og.js": { "includeFiles": "imovel-detalhe.dc.html" }
   },
-  "redirects": [
-    { "source": "/imoveis", "destination": "/imoveis.dc.html", "permanent": false },
-    { "source": "/blog", "destination": "/blog.dc.html", "permanent": false },
-    { "source": "/favoritos", "destination": "/favoritos.dc.html", "permanent": false },
-    { "source": "/crm", "destination": "/crm.dc.html", "permanent": false }
-  ],
-  "rewrites": [
-    { "source": "/imovel-detalhe.dc.html", "destination": "/api/og" }
-  ],
-  "headers": [
-    {
-      "source": "/(.*)\\.html",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
-      ]
-    },
-    {
-      "source": "/",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
-      ]
-    },
-    {
-      "source": "/(.*)\\.js",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
-      ]
-    },
-    {
-      "source": "/(.*)\\.(png|jpg|jpeg|webp|svg|mp4|woff2)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
-      ]
-    }
+  "routes": [
+    { "src": "/imovel-detalhe\\.dc\\.html", "dest": "/api/og" },
+    { "src": "^/imoveis$", "status": 307, "headers": { "Location": "/imoveis.dc.html" } },
+    { "src": "^/blog$", "status": 307, "headers": { "Location": "/blog.dc.html" } },
+    { "src": "^/favoritos$", "status": 307, "headers": { "Location": "/favoritos.dc.html" } },
+    { "src": "^/crm$", "status": 307, "headers": { "Location": "/crm.dc.html" } },
+    { "handle": "filesystem" },
+    { "src": "/(.*)\\.html", "headers": { "Cache-Control": "public, max-age=0, must-revalidate" }, "continue": true },
+    { "src": "/", "headers": { "Cache-Control": "public, max-age=0, must-revalidate" }, "continue": true },
+    { "src": "/(.*)\\.js", "headers": { "Cache-Control": "public, max-age=0, must-revalidate" }, "continue": true },
+    { "src": "/(.*)\\.(png|jpg|jpeg|webp|svg|mp4|woff2)", "headers": { "Cache-Control": "public, max-age=31536000, immutable" }, "continue": true }
   ]
 }
