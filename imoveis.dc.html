@@ -117,6 +117,7 @@
   <script src="./analytics.js" defer></script>
   <script src="./page-transition.js" defer></script>
   <script src="./watermark.js" defer></script>
+  <script src="./share.js" defer></script>
 </helmet>
 
 <div style="font-family:'Manrope',sans-serif;color:var(--ink);background:var(--cream);min-height:100vh" data-screen-label="Portfolio">
@@ -246,6 +247,9 @@
         <sc-for list="{{ propertyCards }}" as="p" hint-placeholder-count="6">
           <div style="position:relative;border:1px solid #e5ddcd">
             <button onClick="{{ p.toggleFav }}" style="position:absolute;top:14px;right:14px;z-index:2;background:#fffdf8ee;border:none;width:34px;height:34px;border-radius:50%;cursor:pointer;font-size:15px;color:{{ p.favColor }}">♥</button>
+            <button onClick="{{ p.share }}" title="Compartilhar" style="position:absolute;top:14px;right:56px;z-index:2;background:#fffdf8ee;border:none;width:34px;height:34px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#4a4438">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="M8.2 10.7l7.6-4.4M8.2 13.3l7.6 4.4"/></svg>
+            </button>
             <sc-if value="{{ p.hasStatusBadge }}" hint-placeholder-val="{{ false }}">
               <div data-selo="status" style="{{ p.statusBadgeStyle }}">{{ p.statusLabel }}</div>
             </sc-if>
@@ -501,6 +505,16 @@ class Component extends DCLogic {
   onSortChange = (e) => this.setState({ sort: e.target.value });
   clearFilters = () => this.setState({ region: 'all', purpose: 'all', stage: 'all', type: 'all', suitesMin: '0', priceMin: '0', priceMax: '0', sort: 'relevance' });
 
+  shareCard = (p) => (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const url = location.origin + '/imovel-detalhe.dc.html?id=' + p.id;
+    window.EdinaShare({
+      title: `${p.title || 'Imóvel'} — Edina Oliveira`,
+      text: `${p.title || ''}${p.location ? ' em ' + p.location : ''} · ${this.money(p.price)}`,
+      url
+    }, e.currentTarget);
+  };
+
   toggleFav = (id) => () => {
     const fav = { ...this.state.favorites };
     fav[id] = !fav[id];
@@ -558,6 +572,7 @@ class Component extends DCLogic {
       overlayStyle: `position:absolute;left:0;right:0;bottom:0;padding:22px 20px 16px;color:#fff;background:linear-gradient(180deg,rgba(20,17,10,0) 0%,rgba(20,17,10,.45) 30%,rgba(20,17,10,.9) 100%)`,
       toggleFav: this.toggleFav(p.id),
       favColor: s.favorites[p.id] ? 'var(--accent)' : '#c9beac',
+      share: this.shareCard(p),
       hasStatusBadge: p.status === 'reservado' || p.status === 'vendido',
       statusLabel: p.status === 'vendido' ? 'Vendido' : 'Reservado',
       statusBadgeStyle: `position:absolute;top:14px;left:14px;z-index:2;padding:6px 14px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#fff;background:${p.status === 'vendido' ? '#5c5245' : 'var(--accent)'}`,

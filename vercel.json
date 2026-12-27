@@ -1,11 +1,17 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "trailingSlash": false,
+  "functions": {
+    "api/og.js": { "includeFiles": "imovel-detalhe.dc.html" }
+  },
   "redirects": [
     { "source": "/imoveis", "destination": "/imoveis.dc.html", "permanent": false },
     { "source": "/blog", "destination": "/blog.dc.html", "permanent": false },
     { "source": "/favoritos", "destination": "/favoritos.dc.html", "permanent": false },
     { "source": "/crm", "destination": "/crm.dc.html", "permanent": false }
+  ],
+  "rewrites": [
+    { "source": "/imovel-detalhe.dc.html", "destination": "/api/og" }
   ],
   "headers": [
     {

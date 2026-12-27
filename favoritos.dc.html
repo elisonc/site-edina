@@ -98,6 +98,7 @@
   <script src="./analytics.js" defer></script>
   <script src="./page-transition.js" defer></script>
   <script src="./watermark.js" defer></script>
+  <script src="./share.js" defer></script>
 </helmet>
 
 <div style="font-family:'Manrope',sans-serif;color:var(--ink);background:var(--cream);min-height:100vh" data-screen-label="Favoritos">
@@ -138,6 +139,9 @@
         <sc-for list="{{ favoriteCards }}" as="p" hint-placeholder-count="3">
           <div style="position:relative;background:#fffdf8;border:1px solid #e5ddcd">
             <button onClick="{{ p.remove }}" style="position:absolute;top:14px;right:14px;z-index:2;background:#fffdf8ee;border:none;width:34px;height:34px;border-radius:50%;cursor:pointer;font-size:15px;color:var(--accent)">♥</button>
+            <button onClick="{{ p.share }}" title="Compartilhar" style="position:absolute;top:14px;right:56px;z-index:2;background:#fffdf8ee;border:none;width:34px;height:34px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#4a4438">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="M8.2 10.7l7.6-4.4M8.2 13.3l7.6 4.4"/></svg>
+            </button>
             <a href="{{ p.href }}" style="text-decoration:none;color:inherit;display:block">
               <div style="{{ p.imgStyle }}" ref="{{ p.imgRef }}"></div>
               <div style="padding:22px">
@@ -234,6 +238,16 @@ class Component extends DCLogic {
     try { localStorage.setItem('edina_favorites', JSON.stringify(fav)); } catch (e) {}
   };
 
+  shareCard = (p) => (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const url = location.origin + '/imovel-detalhe.dc.html?id=' + p.id;
+    window.EdinaShare({
+      title: `${p.title || 'Imóvel'} — Edina Oliveira`,
+      text: `${p.title || ''}${p.location ? ' em ' + p.location : ''} · ${this.money(p.price)}`,
+      url
+    }, e.currentTarget);
+  };
+
   renderVals() {
     const s = this.state;
     const tones = [
@@ -257,7 +271,8 @@ class Component extends DCLogic {
       imgStyle: (p.image || p.thumb) ? `height:220px;background-size:cover;background-repeat:no-repeat;background-position:center` : `background:${tones[p.tone % 3]};height:220px;display:flex;align-items:center;justify-content:center;color:#e9e4d8bb;font-family:monospace;font-size:11px`,
       imgRef: (el) => { if (el && p.image) el.style.backgroundImage = `url('${p.image}')`; },
       hasPlaceholderText: !p.image,
-      remove: this.removeFavorite(p.id)
+      remove: this.removeFavorite(p.id),
+      share: this.shareCard(p)
     }));
 
     const site = s.site || {};

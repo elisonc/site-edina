@@ -103,6 +103,7 @@
   <script src="./analytics.js" defer></script>
   <script src="./page-transition.js" defer></script>
   <script src="./watermark.js" defer></script>
+  <script src="./share.js" defer></script>
 </helmet>
 
 <div style="font-family:'Manrope',sans-serif;color:var(--ink);background:var(--cream);min-height:100vh" data-screen-label="Detalhe do Imóvel">
@@ -158,9 +159,15 @@
       </div>
     </sc-if>
 
-    <!-- Cinco ícones precisam caber na mesma linha, inclusive num celular estreito: o quadro
+    <!-- Seis ícones precisam caber na mesma linha, inclusive num celular estreito: o quadro
      encolhe junto com a tela em vez de quebrar para a linha de baixo. -->
     <div style="display:flex;gap:clamp(8px,3.5vw,26px);justify-content:center;align-items:flex-start;padding:22px 0 8px;flex-wrap:nowrap;max-width:100%;overflow:visible">
+      <button onClick="{{ shareProperty }}" style="background:none;border:none;cursor:pointer;font-family:'Manrope',sans-serif;display:flex;flex-direction:column;align-items:center;gap:6px;color:#4a4438;flex:1 1 0;min-width:0;padding:0">
+        <span style="width:clamp(38px,11vw,46px);height:clamp(38px,11vw,46px);border-radius:50%;background:var(--accent);display:flex;align-items:center;justify-content:center;flex:none">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="1.8" style="width:56%;height:56%"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="M8.2 10.7l7.6-4.4M8.2 13.3l7.6 4.4"/></svg>
+        </span>
+        <span style="font-size:clamp(9.5px,2.7vw,11.5px);letter-spacing:.02em;text-align:center;line-height:1.25">Compartilhar</span>
+      </button>
       <button onClick="{{ openGalleryButton }}" style="background:none;border:none;cursor:pointer;font-family:'Manrope',sans-serif;display:flex;flex-direction:column;align-items:center;gap:6px;color:#4a4438;flex:1 1 0;min-width:0;padding:0">
         <span style="width:clamp(38px,11vw,46px);height:clamp(38px,11vw,46px);border-radius:50%;background:var(--accent);display:flex;align-items:center;justify-content:center;flex:none">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="1.8" style="width:56%;height:56%"><rect x="3" y="4" width="18" height="14" rx="1.5"/><circle cx="8.2" cy="9.2" r="1.6"/><path d="M3 15l5-4 4 3 4-5 5 6"/></svg>
@@ -851,6 +858,16 @@ class Component extends DCLogic {
     try { localStorage.setItem('edina_favorites', JSON.stringify(fav)); } catch (e) {}
   };
 
+  shareProperty = (e) => {
+    const p = (this.state.properties || []).find(x => x.id === this.state.id) || {};
+    const url = location.origin + location.pathname + location.search;
+    window.EdinaShare({
+      title: `${p.title || 'Imóvel'} — Edina Oliveira`,
+      text: `${p.title || ''}${p.location ? ' em ' + p.location : ''}${p.price ? ' · ' + this.money(p.price) : ''}`,
+      url
+    }, e.currentTarget);
+  };
+
   onNameChange = (e) => this.setState({ formName: e.target.value, formError: false });
   onPhoneChange = (e) => {
     let digits = e.target.value.replace(/\D/g, '').slice(0, 11);
@@ -1050,6 +1067,7 @@ class Component extends DCLogic {
       videoFileRef: (el) => { if (el && s.videoObjectUrl) el.src = s.videoObjectUrl; },
       property,
       toggleFav: this.toggleFav,
+      shareProperty: this.shareProperty,
       favButtonStyle: `display:block;width:100%;text-align:center;background:#fffdf8;color:${isFav ? 'var(--accent)' : '#1d1a15'};border:1px solid ${isFav ? 'var(--accent)' : '#ddd3bd'};padding:14px;font-size:14px;font-weight:600;cursor:pointer;font-family:'Manrope',sans-serif`,
       favButtonLabel: isFav ? '♥ Salvo nos Favoritos' : '♡ Salvar nos Favoritos',
       formName: s.formName, formPhone: s.formPhone, formError: s.formError,
