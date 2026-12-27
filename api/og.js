@@ -77,11 +77,14 @@ module.exports = async (req, res) => {
   const p = lista.find(x => x.id === id && x.published !== false);
   if (!p) return servirPadrao();
 
-  let imagemUrl;
+  let imagemUrl, imagemTipo;
   if (p.image && p.image.indexOf('fotodoc:') !== 0 && p.image.indexOf('idb') !== 0) {
     imagemUrl = p.image.indexOf('http') === 0 ? p.image : `${SITE_URL}/${String(p.image).replace(/^\/+/, '')}`;
+    const ext = (String(p.image).match(/\.(\w+)$/) || [])[1] || 'jpg';
+    imagemTipo = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
   } else {
     imagemUrl = `${SITE_URL}/api/og-image/${id}`;
+    imagemTipo = 'image/jpeg';
   }
 
   const titulo = `${p.title || 'Imóvel'} — Edina Oliveira`;
@@ -97,7 +100,7 @@ module.exports = async (req, res) => {
     .replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${escapeAttr(descricao)}" />`)
     .replace(
       '<meta property="og:type" content="website">',
-      `<meta property="og:type" content="website">\n  <meta property="og:image" content="${escapeAttr(imagemUrl)}">\n  <meta property="og:url" content="${escapeAttr(paginaUrl)}">\n  <meta name="twitter:image" content="${escapeAttr(imagemUrl)}">`
+      `<meta property="og:type" content="website">\n  <meta property="og:image" content="${escapeAttr(imagemUrl)}">\n  <meta property="og:image:secure_url" content="${escapeAttr(imagemUrl)}">\n  <meta property="og:image:type" content="${escapeAttr(imagemTipo)}">\n  <meta property="og:url" content="${escapeAttr(paginaUrl)}">\n  <meta name="twitter:image" content="${escapeAttr(imagemUrl)}">`
     );
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
