@@ -26,10 +26,14 @@
     setTimeout(() => el.remove(), 2600);
   }
 
-  function closeMenu() {
+  function closeMenu(ev) {
     const el = document.querySelector('[data-edina-share-menu]');
+    // Clique dentro do próprio menu não fecha por aqui — o botão clicado cuida de fechar
+    // depois de agir. Fechar também neste listener apagava o menu antes do clique do botão
+    // rodar, porque o listener global (fase de captura) dispara primeiro.
+    if (el && ev && el.contains(ev.target)) return;
     if (el) el.remove();
-    document.removeEventListener('click', closeMenu, true);
+    document.removeEventListener('mousedown', closeMenu, true);
   }
 
   async function copiarLink(url) {
@@ -70,7 +74,7 @@
       closeMenu();
     };
     document.body.appendChild(menu);
-    setTimeout(() => document.addEventListener('click', closeMenu, true), 0);
+    setTimeout(() => document.addEventListener('mousedown', closeMenu, true), 0);
   }
 
   // data: { title, text, url }. anchorEl: elemento de referência para posicionar o menu
